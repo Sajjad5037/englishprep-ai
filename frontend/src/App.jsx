@@ -167,8 +167,8 @@ function App() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-            email: username.trim(),
-            password,
+          username: username.trim(),
+          password,
         }),
       });
 
