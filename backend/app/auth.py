@@ -3,6 +3,7 @@ import os
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from sqlalchemy import func
 
 import jwt
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
@@ -32,7 +33,7 @@ ALLOWED_ROLES = {
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    username: str
     password: str
 
 
@@ -129,6 +130,7 @@ def get_user_response(db: Session, user: User) -> dict:
 
     return {
         "id": user.id,
+        "username": user.email,
         "email": user.email,
         "role": user.role,
         "institution_id": user.institution_id,
@@ -171,10 +173,12 @@ def login(
 ):
     """Authenticate a user and create a persistent login session."""
 
-    email = str(request.email).strip().lower()
+    username = request.username.strip()
 
     user = db.scalar(
-        select(User).where(User.email == email)
+        select(User).where(
+            func.lower(User.email) == username.lower()
+        )
     )
 
     if (
@@ -188,7 +192,7 @@ def login(
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password.",
+            detail="Invalid username or password.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -199,7 +203,6 @@ def login(
         "token_type": "bearer",
         "user": get_user_response(db, user),
     }
-
 
 @router.post("/refresh", response_model=LoginResponse)
 def refresh_access_token(
