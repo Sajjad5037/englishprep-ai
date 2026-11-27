@@ -76,7 +76,7 @@ const mockResults = [
 ];
 
 function App() {
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -167,8 +167,8 @@ function App() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email: email.trim(),
-          password,
+            email: username.trim(),
+            password,
         }),
       });
 
@@ -177,7 +177,7 @@ function App() {
       if (!response.ok) {
         throw new Error(
           response.status === 401
-            ? "The email or password is incorrect."
+            ? "The username or password is incorrect."
             : data.detail || "Sign-in failed. Please try again."
         );
       }
@@ -326,15 +326,15 @@ function App() {
 
             <form onSubmit={handleSubmit}>
               <div className="form-field">
-                <label htmlFor="admin-email">Email address</label>
+                <label htmlFor="admin-email">Username</label>
                 <input
                   id="admin-email"
-                  name="email"
-                  type="email"
-                  placeholder="admin@example.com"
+                  name="username"
+                  type="text"
+                  placeholder="Enter username"
                   autoComplete="username"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
                   required
                 />
               </div>
@@ -528,11 +528,11 @@ function App() {
 
         <div className="sidebar-user">
           <div className="user-avatar">
-            {(user.email || "A").charAt(0).toUpperCase()}
+            {(user.username || "A").charAt(0).toUpperCase()}
           </div>
           <div className="user-details">
             <strong>{user.institution_name || "Administrator"}</strong>
-            <span>{user.email}</span>
+            <span>{user.username}</span>
           </div>
           <button
             className="logout-icon"
@@ -562,7 +562,7 @@ function App() {
               <span className="notification-dot" />
             </button>
             <div className="topbar-avatar">
-              {(user.email || "A").charAt(0).toUpperCase()}
+              {(user.username || "A").charAt(0).toUpperCase()}
             </div>
           </div>
         </header>
