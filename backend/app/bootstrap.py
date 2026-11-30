@@ -62,9 +62,9 @@ def ensure_admin_exists() -> None:
         # Create a new owner only if the configured account does not exist.
         password = os.getenv("ADMIN_PASSWORD", "")
 
-        if len(password) < 12:
+        if not password:
             raise RuntimeError(
-                "ADMIN_PASSWORD must be at least 12 characters long."
+                "ADMIN_PASSWORD must be configured in the environment."
             )
 
         owner = User(
