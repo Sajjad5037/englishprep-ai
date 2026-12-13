@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { authenticatedFetch } from "./api";
 import QRCode from "qrcode";
 import ReactMarkdown from "react-markdown";
+import StudentLeaderboard from "./components/StudentLeaderboard";
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8000"
 ).replace(/\/$/, "");
@@ -49,6 +50,7 @@ export default function StudentDashboard({
   onLogout,
 }) {
   const [exams, setExams] = useState([]);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [answerMode, setAnswerMode] = useState({});
   const questionPromptRef = useRef(null);
   const [showQuestionAIChat, setShowQuestionAIChat] = useState(false);
@@ -837,6 +839,15 @@ async function saveStudentAnswer(
     setSubmittingAttempt(false);
   }
 }
+  if (showLeaderboard) {
+    return (
+      <StudentLeaderboard
+        user={user}
+        accessToken={accessToken}
+        onBack={() => setShowLeaderboard(false)}
+      />
+    );
+  }
   return (
     <main
       style={{
@@ -863,9 +874,69 @@ async function saveStudentAnswer(
           </p>
         </div>
 
-        <button type="button" onClick={onLogout}>
-          Sign out
-        </button>
+        
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setShowLeaderboard(true)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "10px 16px",
+              border: "1px solid #dbeafe",
+              borderRadius: "8px",
+              background: "#eff6ff",
+              color: "#2563eb",
+              fontSize: "14px",
+              fontWeight: "600",
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "#dbeafe";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "#eff6ff";
+            }}
+          >
+            🏆 See Leaderboard
+          </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "10px 16px",
+              border: "1px solid #fecaca",
+              borderRadius: "8px",
+              background: "#fef2f2",
+              color: "#dc2626",
+              fontSize: "14px",
+              fontWeight: "600",
+              cursor: "pointer",
+              transition: "all 0.2s ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = "#fee2e2";
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = "#fef2f2";
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+
       </header>
       
       
@@ -2740,10 +2811,10 @@ async function saveStudentAnswer(
                 
         {selectedPublishedDate === null ? (
           <>
-            <h3>Published Dates</h3>
+            
 
             <p style={{ color: "#64748b" }}>
-              Select a publication date to view its exams.
+              Start with Exam 1 and work your way through the available examinations.
             </p>
 
             {sortedPublishedDates.length === 0 && (
@@ -2758,7 +2829,7 @@ async function saveStudentAnswer(
                 marginTop: "20px",
               }}
             >
-              {sortedPublishedDates.map((dateKey) => {
+              {sortedPublishedDates.map((dateKey, index) => {
                 const dateExams = examsByPublishedDate[dateKey] || [];
 
                 return (
@@ -2771,7 +2842,7 @@ async function saveStudentAnswer(
                     }}
                   >
                     <h3 style={{ marginTop: 0 }}>
-                      {publishedDateNumbers[dateKey]}
+                      {index + 1}
                     </h3>
 
                     <p style={{ color: "#64748b" }}>
@@ -2790,7 +2861,7 @@ async function saveStudentAnswer(
                         cursor: "pointer",
                       }}
                     >
-                      View Exams →
+                      Open Exam →
                     </button>
                   </article>
                 );
@@ -2897,17 +2968,25 @@ async function saveStudentAnswer(
                     </div>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => startExam(exam)}
-                    disabled={examLoading}
-                  >
-                    {examLoading
-                      ? "Opening exam..."
-                      : exam.attempt_status === "in_progress"
-                        ? "Resume Exam"
-                        : "Start Exam"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => startExam(exam)}
+                      disabled={examLoading || !exam.is_access_enabled}
+                    >
+                      {examLoading
+                        ? "Opening exam..."
+                        : exam.attempt_status === "in_progress"
+                          ? "Resume Exam"
+                          : "Start Exam"}
+                    </button>
+
+                    {!exam.is_access_enabled && (
+                      <p style={{ color: "#b42318", marginTop: "8px" }}>
+                        Exam access is currently disabled by your teacher.
+                      </p>
+                    )}
+                  </>
                 )}
               </article>
             ))}

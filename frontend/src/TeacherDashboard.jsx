@@ -308,6 +308,10 @@ export default function TeacherDashboard({ user, accessToken, onLogout }) {
   const [selectedExamSubject, setSelectedExamSubject] = useState(null);
   const [selectedExamDate, setSelectedExamDate] = useState(null);
   const [exams, setExams] = useState([]);
+  const [examAccessItems, setExamAccessItems] = useState([]);
+  const [loadingExamAccess, setLoadingExamAccess] = useState(false);
+  const [examAccessError, setExamAccessError] = useState("");
+  const [updatingAccessId, setUpdatingAccessId] = useState(null);
   
   const [studentResults, setStudentResults] = useState([]);
   const [loadingStudentResults, setLoadingStudentResults] = useState(false);
@@ -511,7 +515,56 @@ export default function TeacherDashboard({ user, accessToken, onLogout }) {
   const [groupQuestionError, setGroupQuestionError] = useState("");
   const [savingQuestionGroup, setSavingQuestionGroup] = useState(false);
   const questionPromptRef = useRef(null);
+  async function updateExamAccess(item) {
+    const updatingId = `${item.exam_id}-${item.class_subject_id}`;
 
+    setUpdatingAccessId(updatingId);
+    setExamAccessError("");
+
+    const newEnabledState = !item.is_access_enabled;
+
+    try {
+      const response = await authenticatedFetch(
+        `${API_BASE_URL}/api/exams/${item.exam_id}/assignments/${item.class_subject_id}/access`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            enabled: newEnabledState,
+          }),
+        },
+        accessToken
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Unable to update exam access."
+        );
+      }
+
+      setExamAccessItems((previousItems) =>
+        previousItems.map((existingItem) =>
+          existingItem.exam_id === item.exam_id &&
+          existingItem.class_subject_id === item.class_subject_id
+            ? {
+                ...existingItem,
+                is_access_enabled: data.is_access_enabled,
+              }
+            : existingItem
+        )
+      );
+    } catch (err) {
+      setExamAccessError(
+        err.message || "Unable to update exam access."
+      );
+    } finally {
+      setUpdatingAccessId(null);
+    }
+  }
   async function loadExams() {
     setLoading(true);
     setError("");
@@ -533,6 +586,36 @@ export default function TeacherDashboard({ user, accessToken, onLogout }) {
       setError(err.message || "Unable to load exams.");
     } finally {
       setLoading(false);
+    }
+  }
+  async function loadExamAccess() {
+    setLoadingExamAccess(true);
+    setExamAccessError("");
+
+    try {
+      const response = await authenticatedFetch(
+        `${API_BASE_URL}/api/exams/manage-access`,
+        {},
+        accessToken
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.detail || "Unable to load exam access settings."
+        );
+      }
+
+      setExamAccessItems(
+        Array.isArray(data.items) ? data.items : []
+      );
+    } catch (err) {
+      setExamAccessError(
+        err.message || "Unable to load exam access settings."
+      );
+    } finally {
+      setLoadingExamAccess(false);
     }
   }
   async function loadPassages() {
@@ -672,6 +755,55 @@ async function addQuestionToExam(event) {
     setAddingQuestion(false);
   }
 }
+function getPublishedDateKey(value) {
+  if (!value) return "date-unavailable";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "date-unavailable";
+  }
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+const examNumbersByAssignment = {};
+
+const sortedAccessItems = [...examAccessItems].sort((a, b) => {
+  const dateA = getPublishedDateKey(a.published_at);
+  const dateB = getPublishedDateKey(b.published_at);
+
+  if (dateA === "date-unavailable") return 1;
+  if (dateB === "date-unavailable") return -1;
+
+  return dateB.localeCompare(dateA);
+});
+
+const numberedDatesBySubject = {};
+
+sortedAccessItems.forEach((item) => {
+  const key = `${item.subject_name}::${getPublishedDateKey(
+    item.published_at
+  )}`;
+
+  if (!(key in numberedDatesBySubject)) {
+    numberedDatesBySubject[key] =
+      Object.keys(numberedDatesBySubject).filter(
+        (existingKey) =>
+          existingKey.startsWith(`${item.subject_name}::`)
+      ).length + 1;
+  }
+
+  examNumbersByAssignment[
+    `${item.exam_id}-${item.class_subject_id}`
+  ] = numberedDatesBySubject[key];
+});
+
+
 
 async function generateMarkingCriteria() {
   setQuestionError("");
@@ -1628,6 +1760,23 @@ const examsForSelectedDate = selectedExamDate
                 >
                   Create Exams
                 </button>
+                <button
+                  type="button"
+                  className={
+                    examView === "manage-access"
+                      ? "teacher-primary selected"
+                      : "teacher-primary"
+                  }
+                  onClick={async () => {
+                    setExamView("manage-access");
+                    setSelectedExamSubject(null);
+                    setSelectedExamDate(null);
+                    setSearch("");
+                    await loadExamAccess();
+                  }}
+                >
+                  Manage Exam Access
+                </button>
               </div>
             )}
           </div>
@@ -1936,6 +2085,112 @@ const examsForSelectedDate = selectedExamDate
               )}
             </section>
           )}
+
+          {activePage === "Exams" && examView === "manage-access" && (
+            <section className="teacher-panel">
+              <div className="teacher-panel-head">
+                <div>
+                  <h2>Manage Exam Access</h2>
+                  <p>
+                    Control which exams students can access in each class.
+                  </p>
+                </div>
+              </div>
+
+              {examAccessError && (
+                <div className="teacher-error">
+                  {examAccessError}
+                </div>
+              )}
+
+              {loadingExamAccess ? (
+                <div className="teacher-empty">
+                  Loading exam access settings...
+                </div>
+              ) : examAccessItems.length === 0 ? (
+                <div className="teacher-empty">
+                  No exam assignments found.
+                </div>
+              ) : (
+                <div className="teacher-table-wrap">
+                  <table className="teacher-table">
+                    <thead>
+                      <tr>
+                        <th>Exam</th>
+                        <th>Class</th>
+                        <th>Subject</th>
+                        <th>Publication</th>
+                        <th>Student Access</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {examAccessItems.map((item) => {
+                        const updatingId =
+                          `${item.exam_id}-${item.class_subject_id}`;
+
+                        const dateKey = getPublishedDateKey(item.published_at);
+
+                        const examNumber =
+                          examNumbersByAssignment[updatingId];
+
+                        return (
+                          <tr key={updatingId}>
+                            <td>
+                              <strong>Exam {examNumber}</strong>
+                            </td>
+
+                            <td>
+                              <strong>{item.exam_title}</strong>
+                              <br />
+                              <small>Database ID: {item.exam_id}</small>
+                            </td>
+
+                            <td>{item.class_name}</td>
+
+                            <td>{item.subject_name}</td>
+
+                            <td>
+                              <span className="teacher-status">
+                                {item.exam_status}
+                              </span>
+                            </td>
+
+                            <td>
+                              <span className="teacher-status">
+                                {item.is_access_enabled ? "Enabled" : "Disabled"}
+                              </span>
+                            </td>
+
+                            <td>
+                              <button
+                                type="button"
+                                className={
+                                  item.is_access_enabled
+                                    ? "teacher-danger"
+                                    : "teacher-primary"
+                                }
+                                disabled={updatingAccessId === updatingId}
+                                onClick={() => updateExamAccess(item)}
+                              >
+                                {updatingAccessId === updatingId
+                                  ? "Updating..."
+                                  : item.is_access_enabled
+                                    ? "Disable Access"
+                                    : "Enable Access"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          )}
+
 
 
           
