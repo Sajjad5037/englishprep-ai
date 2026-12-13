@@ -880,24 +880,121 @@ async function saveStudentAnswer(
             boxShadow: "0 2px 10px #172c4010",
           }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setSubmissionResults(null);
-              setCurrentResultIndex(-1);
-            }}
+          <div
             style={{
-              marginBottom: "20px",
-              padding: "10px 16px",
-              border: "1px solid #dce4eb",
-              borderRadius: "8px",
-              background: "#ffffff",
-              color: "#285b71",
-              cursor: "pointer",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+              marginBottom: "24px",
             }}
           >
-            ← Back to Student Dashboard
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmissionResults(null);
+                setCurrentResultIndex(-1);
+              }}
+              style={{
+                padding: "10px 16px",
+                border: "1px solid #dce4eb",
+                borderRadius: "8px",
+                background: "#ffffff",
+                color: "#285b71",
+                cursor: "pointer",
+              }}
+            >
+              ← Back to Student Dashboard
+            </button>
+
+            {currentResultIndex >= 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "10px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentResultIndex((index) =>
+                      index === 0 ? -1 : index - 1
+                    )
+                  }
+                  style={{
+                    padding: "10px 16px",
+                    border: "1px solid #dce4eb",
+                    borderRadius: "8px",
+                    background: "#ffffff",
+                    cursor: "pointer",
+                  }}
+                >
+                  ← Previous
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiChatMessages([]);
+                    setAiChatInput("");
+                    setShowQuestionAIChat(true);
+                  }}
+                  style={{
+                    padding: "10px 16px",
+                    border: "none",
+                    borderRadius: "8px",
+                    background: "#0f766e",
+                    color: "#ffffff",
+                    cursor: "pointer",
+                    fontWeight: "600",
+                  }}
+                >
+                  💬 Ask AI About This Question
+                </button>
+
+                {currentResultIndex <
+                submissionResults.question_results.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentResultIndex((index) => index + 1)
+                    }
+                    style={{
+                      padding: "10px 16px",
+                      border: "none",
+                      borderRadius: "8px",
+                      background: "#285b71",
+                      color: "#ffffff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Next Question →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmissionResults(null);
+                      setCurrentResultIndex(-1);
+                    }}
+                    style={{
+                      padding: "10px 16px",
+                      border: "none",
+                      borderRadius: "8px",
+                      background: "#285b71",
+                      color: "#ffffff",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Finish Review
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {currentResultIndex === -1 ? (
             <>
               <h2>Exam Results</h2>
@@ -1268,27 +1365,7 @@ async function saveStudentAnswer(
                         <p>{result.feedback}</p>
                       </div>
 
-                      {/* Ask AI Button */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAiChatMessages([]);
-                          setAiChatInput("");
-                          setShowQuestionAIChat(true);
-                        }}
-                        style={{
-                          marginTop: "20px",
-                          padding: "12px 20px",
-                          border: "none",
-                          borderRadius: "8px",
-                          background: "#285b71",
-                          color: "#ffffff",
-                          cursor: "pointer",
-                          fontWeight: "600",
-                        }}
-                      >
-                        💬 Ask AI about this question
-                      </button>
+                      
 
                       
                       {showQuestionAIChat && (
@@ -1590,71 +1667,7 @@ async function saveStudentAnswer(
                 );
               })()}
 
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  marginTop: "28px",
-                  paddingTop: "20px",
-                  borderTop: "1px solid #e2e8f0",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCurrentResultIndex((index) =>
-                      index === 0 ? -1 : index - 1
-                    )
-                  }
-                  style={{
-                    padding: "12px 18px",
-                    border: "1px solid #dce4eb",
-                    borderRadius: "8px",
-                    background: "#ffffff",
-                    cursor: "pointer",
-                  }}
-                >
-                  ← Previous
-                </button>
-
-                {currentResultIndex <
-                submissionResults.question_results.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCurrentResultIndex((index) => index + 1)
-                    }
-                    style={{
-                      padding: "12px 18px",
-                      border: "none",
-                      borderRadius: "8px",
-                      background: "#285b71",
-                      color: "#ffffff",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Next Question →
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubmissionResults(null);
-                      setCurrentResultIndex(-1);
-                    }}
-                    style={{
-                      padding: "12px 18px",
-                      border: "none",
-                      borderRadius: "8px",
-                      background: "#285b71",
-                      color: "#ffffff",
-                      cursor: "pointer",
-                    }}
-                  >
-                    Finish Review
-                  </button>
-                )}
-              </div>
+              
             </>
           ) : (
             <p>No question evaluation results are available.</p>
