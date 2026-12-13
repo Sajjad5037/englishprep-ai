@@ -416,6 +416,7 @@ class RetestPermission(Base):
         nullable=True,
         unique=True,
     )
+
 class StudentAnswer(Base):
     """A student's saved response to a question in an exam attempt."""
 
@@ -897,4 +898,10 @@ class ExamClassSubjectAssignment(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+    is_access_enabled = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )

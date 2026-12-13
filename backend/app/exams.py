@@ -1,4 +1,3 @@
-
 import os
 import json
 from datetime import datetime, timezone
@@ -101,6 +100,9 @@ class ExamCreate(BaseModel):
     instructions: str | None = None
     duration_minutes: int | None = Field(default=None, gt=0, le=600)
     class_subject_id: int = Field(gt=0)
+
+class ExamAccessUpdate(BaseModel):
+    enabled: bool
 
 class AIQuestionTypeConfig(BaseModel):
     question_type: str = Field(min_length=2, max_length=50)
@@ -565,10 +567,154 @@ def list_exams(
 
 
 
+@router.get("/manage-access")
+def list_exam_access(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_institution_user),
+):
+    """List exam access settings for the logged-in institution user."""
+
+    statement = (
+        select(
+            Exam.id.label("exam_id"),
+            Exam.title.label("exam_title"),
+            Exam.status.label("exam_status"),
+            Exam.published_at.label("published_at"),
+            ClassSubject.id.label("class_subject_id"),
+            SchoolClass.name.label("class_name"),
+            Subject.name.label("subject_name"),
+            ExamClassSubjectAssignment.is_access_enabled,
+        )
+        .join(
+            ExamClassSubjectAssignment,
+            ExamClassSubjectAssignment.exam_id == Exam.id,
+        )
+        .join(
+            ClassSubject,
+            ClassSubject.id
+            == ExamClassSubjectAssignment.class_subject_id,
+        )
+        .join(
+            SchoolClass,
+            SchoolClass.id == ClassSubject.class_id,
+        )
+        .join(
+            Subject,
+            Subject.id == ClassSubject.subject_id,
+        )
+        .where(
+            Exam.institution_id == user.institution_id,
+            Exam.archived_at.is_(None),
+            SchoolClass.institution_id == user.institution_id,
+            Subject.institution_id == user.institution_id,
+        )
+    )
+
+    if user.role == "teacher":
+        statement = statement.where(
+            ClassSubject.teacher_id == user.id
+        )
+
+    rows = db.execute(
+        statement.order_by(Exam.id.desc())
+    ).all()
+
+    return {
+        "items": [
+            {
+                "exam_id": row.exam_id,
+                "exam_title": row.exam_title,
+                "exam_status": row.exam_status,
+                "class_subject_id": row.class_subject_id,
+                "published_at": row.published_at,
+                "class_name": row.class_name,
+                "subject_name": row.subject_name,
+                "is_access_enabled": row.is_access_enabled,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.patch(
+    "/{exam_id}/assignments/{class_subject_id}/access"
+)
+def update_exam_access(
+    exam_id: int,
+    class_subject_id: int,
+    request: ExamAccessUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_institution_user),
+):
+    """Enable or disable student access to an exam assignment."""
+
+    assignment = db.scalar(
+        select(ExamClassSubjectAssignment)
+        .join(
+            Exam,
+            Exam.id == ExamClassSubjectAssignment.exam_id,
+        )
+        .join(
+            ClassSubject,
+            ClassSubject.id
+            == ExamClassSubjectAssignment.class_subject_id,
+        )
+        .join(
+            SchoolClass,
+            SchoolClass.id == ClassSubject.class_id,
+        )
+        .join(
+            Subject,
+            Subject.id == ClassSubject.subject_id,
+        )
+        .where(
+            ExamClassSubjectAssignment.exam_id == exam_id,
+            ExamClassSubjectAssignment.class_subject_id
+            == class_subject_id,
+            Exam.institution_id == user.institution_id,
+            SchoolClass.institution_id == user.institution_id,
+            Subject.institution_id == user.institution_id,
+        )
+    )
+
+    if assignment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Exam assignment not found.",
+        )
+
+    # Verify teacher ownership explicitly.
+    if user.role == "teacher":
+        class_subject = db.get(ClassSubject, class_subject_id)
+
+        if class_subject is None or class_subject.teacher_id != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only manage exams for your assigned subjects.",
+            )
+
+    assignment.is_access_enabled = request.enabled
+
+    db.commit()
+    db.refresh(assignment)
+
+    return {
+        "message": (
+            "Exam access enabled."
+            if assignment.is_access_enabled
+            else "Exam access disabled."
+        ),
+        "exam_id": exam_id,
+        "class_subject_id": class_subject_id,
+        "is_access_enabled": assignment.is_access_enabled,
+    }
+
+
 @router.post(
     "/{exam_id}/students/{student_id}/allow-retest",
     status_code=status.HTTP_201_CREATED,
 )
+
 def allow_student_retest(
     exam_id: int,
     student_id: int,
@@ -2326,6 +2472,28 @@ def list_available_exams(
         return {"items": []}
 
     exam_ids = [exam.id for exam in exams]
+    # Identify exams accessible through at least one
+    # of the student's enrolled class-subject assignments.
+    enabled_exam_ids = set(
+        db.scalars(
+            select(ExamClassSubjectAssignment.exam_id)
+            .join(
+                ClassSubject,
+                ClassSubject.id
+                == ExamClassSubjectAssignment.class_subject_id,
+            )
+            .join(
+                ClassSubjectEnrollment,
+                ClassSubjectEnrollment.class_subject_id
+                == ClassSubject.id,
+            )
+            .where(
+                ExamClassSubjectAssignment.exam_id.in_(exam_ids),
+                ExamClassSubjectAssignment.is_access_enabled.is_(True),
+                ClassSubjectEnrollment.student_id == user.id,
+            )
+        ).all()
+    )
 
     # Retrieve this student's attempts for the available exams.
     attempts = db.scalars(
@@ -2426,6 +2594,7 @@ def list_available_exams(
             "duration_minutes": exam.duration_minutes,
             "published_at": exam.published_at,
             "attempt_id": attempt.id if attempt else None,
+            "is_access_enabled": exam.id in enabled_exam_ids,
             "attempt_status": (
                 attempt.status if attempt else "not_started"
             ),
@@ -2499,6 +2668,231 @@ def list_available_exams(
     return {"items": items}
 
 
+@router.get("/student/leaderboards")
+def get_student_leaderboards(
+    db: Session = Depends(get_db),
+    user: User = Depends(require_student_user),
+):
+    """Return separate leaderboards for the student's enrollments."""
+
+    # Find the student's current class-subject enrollments.
+    enrollments = db.execute(
+        select(
+            ClassSubjectEnrollment,
+            ClassSubject,
+            SchoolClass,
+            Subject,
+        )
+        .join(
+            ClassSubject,
+            ClassSubject.id == ClassSubjectEnrollment.class_subject_id,
+        )
+        .join(
+            SchoolClass,
+            SchoolClass.id == ClassSubject.class_id,
+        )
+        .join(
+            Subject,
+            Subject.id == ClassSubject.subject_id,
+        )
+        .where(
+            ClassSubjectEnrollment.student_id == user.id,
+            SchoolClass.institution_id == user.institution_id,
+            Subject.institution_id == user.institution_id,
+        )
+    ).all()
+
+    leaderboard_items = []
+
+    for enrollment, class_subject, school_class, subject in enrollments:
+
+        # Find active students enrolled in this same class-subject.
+        students = db.scalars(
+            select(User)
+            .join(
+                ClassSubjectEnrollment,
+                ClassSubjectEnrollment.student_id == User.id,
+            )
+            .where(
+                ClassSubjectEnrollment.class_subject_id
+                == class_subject.id,
+                User.institution_id == user.institution_id,
+                User.is_active.is_(True),
+                User.role == "student",
+            )
+        ).all()
+
+        student_ids = [student.id for student in students]
+
+        if not student_ids:
+            continue
+
+        # Find exams assigned to this class-subject.
+        exam_ids = db.scalars(
+            select(ExamClassSubjectAssignment.exam_id)
+            .join(
+                Exam,
+                Exam.id == ExamClassSubjectAssignment.exam_id,
+            )
+            .where(
+                ExamClassSubjectAssignment.class_subject_id
+                == class_subject.id,
+                Exam.institution_id == user.institution_id,
+            )
+        ).all()
+
+        if not exam_ids:
+            continue
+
+        # Retrieve submitted attempts for students in this enrollment.
+        attempts = db.scalars(
+            select(Attempt)
+            .where(
+                Attempt.user_id.in_(student_ids),
+                Attempt.exam_id.in_(exam_ids),
+                Attempt.status == "submitted",
+                Attempt.submitted_at.is_not(None),
+            )
+            .order_by(
+                Attempt.submitted_at.desc(),
+                Attempt.id.desc(),
+            )
+        ).all()
+
+        # Store completed attempts by student and exam.
+        completed_attempts = {}
+
+        for attempt in attempts:
+
+            expected_question_count = db.scalar(
+                select(func.count(ExamQuestion.id))
+                .where(ExamQuestion.exam_id == attempt.exam_id)
+            ) or 0
+
+            if expected_question_count == 0:
+                continue
+
+            answers = db.scalars(
+                select(StudentAnswer).where(
+                    StudentAnswer.attempt_id == attempt.id
+                )
+            ).all()
+
+            # Every exam question must have an answer record.
+            if len(answers) != expected_question_count:
+                continue
+
+            answer_ids = [answer.id for answer in answers]
+
+            evaluations = db.scalars(
+                select(Evaluation).where(
+                    Evaluation.student_answer_id.in_(answer_ids)
+                )
+            ).all()
+
+            # Every question must have a completed evaluation.
+            if (
+                len(evaluations) != expected_question_count
+                or any(
+                    evaluation.status != "completed"
+                    or evaluation.marks_awarded is None
+                    for evaluation in evaluations
+                )
+            ):
+                continue
+
+            total_awarded = sum(
+                evaluation.marks_awarded
+                for evaluation in evaluations
+            )
+
+            total_maximum = sum(
+                evaluation.max_marks
+                for evaluation in evaluations
+            )
+
+            if total_maximum <= 0:
+                continue
+
+            percentage = (
+                total_awarded / total_maximum
+            ) * 100
+
+            key = (attempt.user_id, attempt.exam_id)
+
+            # Attempts are ordered newest first.
+            # Keep only the latest fully completed attempt.
+            if key not in completed_attempts:
+                completed_attempts[key] = percentage
+
+        # Calculate each student's average across eligible exams.
+        student_scores = []
+
+        for student in students:
+            exam_percentages = [
+                percentage
+                for (student_id, exam_id), percentage
+                in completed_attempts.items()
+                if student_id == student.id
+            ]
+
+            if not exam_percentages:
+                continue
+
+            average = sum(exam_percentages) / len(exam_percentages)
+
+            student_scores.append({
+                "student_id": student.id,
+                "student_name": student.full_name or student.email,
+                "average_percentage": round(average, 2),
+                "exams_completed": len(exam_percentages),
+            })
+
+        # Highest average appears first.
+        student_scores.sort(
+            key=lambda item: (
+                -item["average_percentage"],
+                item["student_name"].lower(),
+            )
+        )
+
+        # Assign competition rankings, allowing tied positions.
+        previous_average = None
+        previous_rank = None
+
+        for index, item in enumerate(student_scores, start=1):
+            if item["average_percentage"] == previous_average:
+                item["rank"] = previous_rank
+            else:
+                item["rank"] = index
+                previous_average = item["average_percentage"]
+                previous_rank = index
+
+        own_result = next(
+            (
+                item for item in student_scores
+                if item["student_id"] == user.id
+            ),
+            None,
+        )
+
+        leaderboard_items.append({
+            "class_subject_id": class_subject.id,
+            "class_name": school_class.name,
+            "subject_name": subject.name,
+            "student_rank": (
+                own_result["rank"] if own_result else None
+            ),
+            "student_average": (
+                own_result["average_percentage"]
+                if own_result else None
+            ),
+            "leaderboard": student_scores,
+        })
+
+    return {"items": leaderboard_items}
+
+
 @router.get("/student/{exam_id}")
 def get_student_exam(
     exam_id: int,
@@ -2544,6 +2938,7 @@ def get_student_exam(
         .where(
             ClassSubjectEnrollment.student_id == user.id,
             ExamClassSubjectAssignment.exam_id == exam.id,
+            ExamClassSubjectAssignment.is_access_enabled.is_(True),
             SchoolClass.institution_id == user.institution_id,
             Subject.institution_id == user.institution_id,
         )
@@ -2660,11 +3055,12 @@ def start_student_attempt(
             Subject.id == ClassSubject.subject_id,
         )
         .where(
-            ClassSubjectEnrollment.student_id == user.id,
-            ExamClassSubjectAssignment.exam_id == exam.id,
-            SchoolClass.institution_id == user.institution_id,
-            Subject.institution_id == user.institution_id,
-        )
+                ClassSubjectEnrollment.student_id == user.id,
+                ExamClassSubjectAssignment.exam_id == exam.id,
+                ExamClassSubjectAssignment.is_access_enabled.is_(True),
+                SchoolClass.institution_id == user.institution_id,
+                Subject.institution_id == user.institution_id,
+            )
         .limit(1)
     )
 
